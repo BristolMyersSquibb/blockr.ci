@@ -890,6 +890,7 @@ The runs of one branch publish the same part of the site, so they run one at a t
 The runs of `main` publish the root of the site and those of `js-state` publish `dev/`, so each branch has a group of its own.
 A group holds one waiting run.
 With one group for both branches, a push to `js-state` would cancel the waiting run of a push to `main`, and the root of the site would miss that push.
+The job that pushes the site to `gh-pages` takes turns per branch as well, in a group of its own, so the deploys keep the order of the builds.
 
 ### Reverse dependencies before a CRAN submission
 
@@ -977,8 +978,8 @@ release.
 
 | Input | Type | Default | Purpose |
 |---|---|---|---|
-| `deploy` | string | `branch` | How the built site reaches GitHub Pages. With `branch`, the job pushes `docs/` to the `gh-pages` branch, and the caller grants `contents: write`. With `actions`, a second job publishes `docs/` with `actions/deploy-pages`; the caller grants `contents: read`, `pages: write` and `id-token: write`, and the Pages source must be "GitHub Actions". See [`pkgdown.yaml`](#pkgdownyaml--site-deploy-on-merge-to-main). On `js-state`, the job needs `branch`, as [The site of `js-state` under `dev/`](#the-site-of-js-state-under-dev) explains. |
-| `image` | boolean | `false` | Run the `pkgdown` job in the image that `image.yaml` builds every day, the one tagged `release`, rather than installing R, its tools and its system packages while it runs. The `deploy` job is unaffected. See [Prebuilt image](#prebuilt-image). |
+| `deploy` | string | `branch` | How the built site reaches GitHub Pages. With `branch`, a second job pushes `docs/` to the `gh-pages` branch, and the caller grants `contents: write`. With `actions`, a second job publishes `docs/` with `actions/deploy-pages`; the caller grants `contents: read`, `pages: write` and `id-token: write`, and the Pages source must be "GitHub Actions". See [`pkgdown.yaml`](#pkgdownyaml--site-deploy-on-merge-to-main). On `js-state`, the job needs `branch`, as [The site of `js-state` under `dev/`](#the-site-of-js-state-under-dev) explains. |
+| `image` | boolean | `false` | Run the `pkgdown` job in the image that `image.yaml` builds every day, the one tagged `release`, rather than installing R, its tools and its system packages while it runs. The deploy jobs are unaffected. See [Prebuilt image](#prebuilt-image). |
 
 ### `release-gate.yaml`
 
@@ -1196,10 +1197,12 @@ The `pkgdown-dev` job checks the links after it uploads the site, so the site of
 The jobs build the site of a package without the script `docs` as before.
 
 The scripts run the code of npm packages, TypeDoc and its plugins among them.
-So the two jobs keep the tokens away from them, as the `typescript` job does.
-Only the steps that install the R dependencies get the token in `BLOCKR_PAT`, and the checkout leaves no token in the clone.
-In `pkgdown.yaml`, the job's token may push to the repository, as the deploy needs.
-The deploy step takes that token through an input of its own.
+So, as in the `typescript` job, only the steps that install the R dependencies get the token in `BLOCKR_PAT`, and the checkout leaves no token in the clone.
+The steps of a job share its runner, though, and a step there can use `sudo` to read the job's tokens from memory.
+In `pkgdown.yaml`, the `pkgdown` job therefore builds the site with a token that can only read.
+The job `deploy-branch`, which runs no code of npm packages, then pushes the site to `gh-pages`.
+The token in `BLOCKR_PAT` stays within reach of that code, in these jobs as in the `typescript` job.
+That is one more reason to give it only the read access that [Secrets](#secrets) describes.
 Before `npm ci --no-audit --ignore-scripts` installs anything, the jobs audit the lockfile as the `typescript` job does.
 The pre-scripts of `docs` and `linkcheck` still run.
 In `predocs`, a package installs the types that it builds against, as it does before its other scripts.

@@ -60,17 +60,20 @@
 # After the build, the job checks the links of the site with the
 # package's script linkcheck, and deploys nothing if a link is broken.
 # The pkgdown-dev job of ci.yaml runs the same steps, and explains them.
-# Here the job's token may push to the repository, as the deploy needs.
-# The deploy step takes that token through an input of its own.
-# So, as in pkgdown-dev, only the steps that install the R dependencies
-# get GITHUB_PAT, and the checkout leaves no token in the clone.
+# As there, only the steps that install the R dependencies get
+# GITHUB_PAT, and the checkout leaves no token in the clone.
+# The steps of a job share its runner, though, and a step there can use
+# sudo to read the job's tokens from memory.
+# So the pkgdown job, which runs the code of npm packages, gets a token
+# that can only read.
+# The job deploy-branch, which runs none, pushes the site to gh-pages.
 #
 # A caller that sets `image: true` runs the pkgdown job in the image that
 # image.yaml builds every day, the one tagged release.
 # The job then skips setup-pandoc, setup-r and setup-r-dependencies.
 # In their place, the install-deps action installs only what the image
 # lacks, and calls apt only for a system package that is missing.
-# The deploy job installs nothing, so it runs as before.
+# The deploy jobs install nothing, so they run as before.
 # See image.yaml for why.
 #
 # Every job sets `timeout-minutes: 60` — see ci.yaml for why.
@@ -101,7 +104,7 @@ on:
           it is built for depend on.
           The job takes the image of release, the R version it also runs
           on without the image.
-          The deploy job is unaffected.
+          The deploy jobs are unaffected.
           Default false runs every job without the image.
         type: boolean
         default: false
@@ -117,7 +120,7 @@ on:
 
 name: pkgdown
 
-# No `permissions:` anywhere in this file, on purpose.  The two deploy
+# No `permissions:` on the deploy jobs, on purpose.  The two deploy
 # modes need different scopes — `contents: write` to push gh-pages,
 # `pages: write` and `id-token: write` to publish from Actions — and a
 # reusable workflow may not request more than its caller grants.  GitHub
@@ -126,6 +129,9 @@ name: pkgdown
 # callers with a startup_failure.  The caller's per-mode grant is
 # therefore authoritative, as in connect-deploy.yaml.  Once the branch
 # mode goes, each job can declare its own scopes.
+#
+# The pkgdown job declares only `contents: read`, which the grants of
+# both modes include, so it fails neither mode's callers.
 
 # Pinned for the reason spelled out in ci.yaml's env: block — the
 # 'release' default resolves the version through an unretried curl to
@@ -144,19 +150,19 @@ jobs:
 
     timeout-minutes: 60
 
+    # A token that can only read, as the header explains.
+    permissions:
+      contents: read
+
     # One group per branch, since the runs of a branch publish the same
     # part of the site: those of main the root, and those of js-state
     # dev/.
-    # Queued like `deploy` below, so the newest build of a branch lands
-    # last.
+    # Queued like the deploy jobs below, so the newest build of a branch
+    # lands last.
     # A group holds one waiting run.
     # With one group for the whole repository, a push to js-state would
     # cancel the waiting run of a push to main, and the root of the site
     # would miss that push.
-    # With a group per branch, the runs of two branches can push gh-pages
-    # at the same time.
-    # So the deploy step below rebases onto a push that came first, rather
-    # than force-pushing over it.
     concurrency:
       group: blockr-pkgdown-${{ github.ref }}
       cancel-in-progress: false
@@ -270,25 +276,71 @@ jobs:
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
 
-      # Without force, the step retries a push that GitHub rejects because
-      # a run of another branch pushed gh-pages first.
-      # Before it retries, it rebases its commit onto that push.
-      # The two runs change different files, the root and dev/, so the
-      # rebase finds no conflict.
-      - name: Deploy to GitHub pages
+      # The job deploy-branch pushes this site to gh-pages.
+      # Without include-hidden-files, the upload would leave out the
+      # .nojekyll that pkgdown writes, which keeps GitHub Pages from
+      # running Jekyll over the site.
+      - name: Upload site for the gh-pages branch
         if: inputs.deploy != 'actions'
-        uses: JamesIves/github-pages-deploy-action@v4.8.0
+        uses: actions/upload-artifact@v6
         with:
-          clean: false
-          force: false
-          branch: gh-pages
-          folder: docs
+          name: pkgdown-gh-pages
+          path: docs
+          include-hidden-files: true
+          if-no-files-found: error
 
       - name: Upload site for GitHub Pages
         if: inputs.deploy == 'actions'
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs
+
+  # Pushes the site that the pkgdown job built to gh-pages.
+  # This job alone holds a token that can push, and it runs no code of
+  # npm packages, as the header explains.
+  deploy-branch:
+
+    needs: pkgdown
+
+    if: inputs.deploy != 'actions'
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 60
+
+    # One group per branch, as for the pkgdown job, so that the deploys of
+    # a branch run in the order of its builds.
+    # The runs of two branches can push gh-pages at the same time, though.
+    # So the deploy step below rebases onto a push that came first, rather
+    # than force-pushing over it.
+    concurrency:
+      group: blockr-pkgdown-deploy-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      # The deploy step runs git in a clone of the repository, and pushes
+      # with a token input of its own.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: pkgdown-gh-pages
+          path: docs
+
+      # Without force, the step retries a push that GitHub rejects because
+      # a run of another branch pushed gh-pages first.
+      # Before it retries, it rebases its commit onto that push.
+      # The two runs change different files, the root and dev/, so the
+      # rebase finds no conflict.
+      - name: Deploy to GitHub pages
+        uses: JamesIves/github-pages-deploy-action@v4.8.0
+        with:
+          clean: false
+          force: false
+          branch: gh-pages
+          folder: docs
 
   deploy:
 
