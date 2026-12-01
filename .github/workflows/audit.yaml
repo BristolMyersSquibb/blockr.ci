@@ -13,11 +13,11 @@
 # js-state or main set typescript-dir.
 # So a repo joins when it turns the job on, and stays when its lockfile
 # moves from js-state to main.
-# Each lockfile gets `npm audit --package-lock-only --audit-level=high`.
-# The level is high, because critical would let through the compromised
-# debug 4.4.2, which its advisory rates high (GHSA-4x49-vf9v-38px).
-# An advisory of high or critical severity fails the run, and the job
-# summary lists it with the repo, the branch, the package and its version.
+# Each lockfile gets the check that the typescript job runs on a pull
+# request, and the run fails where that check would.
+# The audit keeps one issue per advisory in this repo, labelled npm-audit,
+# so the job writes issues.
+# On a pull request it writes none.
 # See .github/audit/audit.sh.
 #
 # GitHub sends the notification of a failed scheduled run to whoever last
@@ -33,12 +33,14 @@ on:
   pull_request:
     paths:
       - '.github/audit/**'
+      - '.github/actions/npm-audit/**'
       - '.github/workflows/audit.yaml'
 
 name: audit
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
 
@@ -62,3 +64,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ORG: BristolMyersSquibb
           BRANCHES: js-state main
+          ISSUES_REPO: ${{ github.repository }}
+          UPDATE_ISSUES: ${{ github.event_name != 'pull_request' }}

@@ -252,8 +252,9 @@ jobs:
           cache: npm
 
       - name: Audit npm dependencies
+        id: audit
         if: steps.docs.outputs.run == 'true'
-        run: npm audit --package-lock-only --audit-level=high
+        uses: $/.github/actions/npm-audit
 
       - name: Install npm dependencies
         if: steps.docs.outputs.run == 'true'
@@ -275,6 +276,13 @@ jobs:
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
+
+      # As in ci.yaml, the audit lets npm ci and the build run.
+      - name: Fail on the audit of npm dependencies
+        if: steps.audit.outputs.failed == 'true'
+        run: |
+          echo "::error::The step Audit npm dependencies found an advisory that fails the job."
+          exit 1
 
       # The job deploy-branch pushes this site to gh-pages.
       # Without include-hidden-files, the upload would leave out the

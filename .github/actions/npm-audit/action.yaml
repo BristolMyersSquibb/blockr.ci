@@ -1,0 +1,31 @@
+name: Audit npm dependencies
+description: >
+  Audit the lockfile of a package before npm ci installs it.
+  A compromised release fails the step.
+  Any other advisory that fails the job sets the output failed instead,
+  so that npm ci and the steps after it still run.
+  See npm-audit.sh.
+
+inputs:
+  directory:
+    description: Directory of the package's lockfile.
+    required: false
+    default: '.'
+
+outputs:
+  failed:
+    description: "'true' where an advisory fails the job without stopping npm ci."
+    value: ${{ steps.audit.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Audit the lockfile
+      id: audit
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+        GH_TOKEN: ${{ github.token }}
+        SCRIPT_DIR: ${{ github.action_path }}
+      run: bash "$SCRIPT_DIR/npm-audit.sh"
