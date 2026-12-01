@@ -669,7 +669,7 @@ jobs:
           # the response whatever its status, and only an accepted upload
           # carries uploaded: TRUE.
           # The flag r sets this upload apart from the coverage that the
-          # typescript job uploads under the flag typescript.
+          # typescript job uploads under the flag ts.
           # Codecov merges the two into one report for the commit.
           res <- tryCatch(
             covr::codecov(coverage = cov, flags = "r"),
@@ -854,7 +854,7 @@ jobs:
   # reporter names the file lcov.info.
   # Every package that runs this job reports its coverage, so the job
   # fails when the tests pass without writing the file.
-  # Otherwise it uploads the file to Codecov under the flag typescript.
+  # Otherwise it uploads the file to Codecov under the flag ts.
   # The coverage job uploads the R coverage under the flag r, and both
   # uploads name the head commit of the pull request.
   # So Codecov merges them into one report.
@@ -973,7 +973,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ inputs.typescript-dir }}/coverage/lcov.info
           disable_search: true
-          flags: typescript
+          flags: ts
 
       - name: Build
         id: build
