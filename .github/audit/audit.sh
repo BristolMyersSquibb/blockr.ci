@@ -15,55 +15,32 @@
 # Finding no caller is an error, so that a broken query does not pass for
 # a clean audit.
 #
-# Each lockfile gets `npm audit --package-lock-only`, as in the check of
-# a pull request (.github/actions/npm-audit), and the .npmrc beside it
-# gives the min-release-age.
-# The audit checks the lockfile against the advisories that the npm
-# registry serves, and installs nothing.
+# Each lockfile gets the check of a pull request
+# (.github/actions/npm-audit/npm-audit.sh), with the .npmrc beside it and
+# without a base branch.
 # It runs on the lockfile alone, without the package.json beside it,
 # since npm ci installs what the lockfile names.
-# The exit status of npm says only that it found an advisory or failed, so
-# its JSON report tells the two apart.
-# The audit judges each advisory rated high or critical, and each of a
-# compromised release, as the check of a pull request judges one that
-# the base branch holds too.
-# The job summary lists each with the repo, the branch, the package and
-# its version, and what the check of a pull request does about it.
-# The version comes from the lockfile, at each path where the package is
-# installed.
-# A package that is flagged only through a dependency gets no row of its
-# own, since the row of that dependency names the advisory.
-#
-# The run fails where that check fails a pull request: on a compromised
-# release, on an advisory whose first fixed version passed the
-# min-release-age, and on one that no release fixes.
-# An advisory whose first fixed version is younger than the
-# min-release-age leaves the run green, as its issue tracks it.
+# The run fails where the check fails a pull request, so not on an
+# advisory whose fix is younger than the min-release-age.
 # A lockfile that cannot be downloaded or audited fails the run as well.
 #
-# The issue of an advisory lists the lockfiles that hold a version it
-# affects, the first fixed version, and the command that takes the fix
-# early.
-# The audit opens the issue, updates it each day, and closes it as
-# completed once no lockfile holds an affected version.
-# It reopens the issue when the advisory comes back.
-# An issue closed as not planned makes the check of a pull request and
-# this audit skip its advisory, and the audit leaves it alone.
-# A compromised release is never skipped, so the audit reopens its issue.
+# The issue of an advisory lists the lockfiles that hold it.
+# The audit opens the issue, updates it each day, and reopens it when the
+# advisory comes back.
+# It closes the issue once no lockfile holds the advisory, but not while a
+# lockfile cannot be audited, whose advisories would look gone.
+# An issue closed as not planned makes the check skip its advisory, so the
+# audit leaves it alone.
 # With UPDATE_ISSUES other than true, the audit writes no issue, and the
-# summary lists what it would do.
+# summary lists what it would write.
 #
 # Env vars: ORG, BRANCHES, ISSUES_REPO, UPDATE_ISSUES, RUNNER_TEMP,
-# GITHUB_STEP_SUMMARY, and NOW, which the tests set to an ISO 8601 time.
+# GITHUB_STEP_SUMMARY
 
 set -euo pipefail
 export LC_ALL=C
 
-lib=$(cd "$(dirname "${BASH_SOURCE[0]}")/../actions/npm-audit" && pwd)
-# shellcheck source=../actions/npm-audit/lib.sh
-source "$lib/lib.sh"
-
-now=${NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+check="$(cd "$(dirname "${BASH_SOURCE[0]}")/../actions/npm-audit" && pwd)/npm-audit.sh"
 
 query='
 query($org: String!, $expression: String!, $endCursor: String) {
@@ -86,28 +63,50 @@ setting="^[[:space:]]*typescript-dir:[[:space:]]*[\"']?(?<dir>[^\"'#[:space:]]+)
 
 # Prints the repo, the branch and the path of each lockfile, one per line.
 find_lockfiles='
-  include "npm-audit";
   .data.organization.repositories.nodes[] |
   select(.isArchived | not) |
   .nameWithOwner as $repo |
   .object.entries[]?.object.text // empty |
   split("\n")[] |
-  capture($setting).dir | normalise_dir |
-  (if . == "" then "" else "\(.)/" end) as $dir |
+  capture($setting).dir |
+  sub("^(\\./)+"; "") | sub("/+$"; "") |
+  (if . == "." or . == "" then "" else "\(.)/" end) as $dir |
   "\($repo) \($branch) \($dir)package-lock.json"'
 
-# Prints how many vulnerable packages npm counts at each severity.
-count_by_severity='
-  .metadata.vulnerabilities as $n |
-  [("critical", "high", "moderate", "low", "info") |
-    select(($n[.] // 0) > 0) | "\($n[.]) \(.)"] |
-  if length == 0 then "no advisory" else join(", ") end'
+# Prints the issue of each advisory that the check found and did not skip,
+# as {id, title, body}.
+issue_of='
+  map(select(.status != "skipped")) | group_by(.id)[] |
+  .[0] as $a | ([.[].package] | unique) as $packages |
+  {id: $a.id,
+   title: "Advisory \($a.id) in \($packages | map("`\(.)`") | join(", ")), rated \($a.severity)",
+   body: ([
+     "The advisory [\($a.id)](\($a.url)), “\($a.title)”, affects these lockfiles.",
+     "",
+     "| Repository | Branch | Lockfile | Package | Versions | First fixed version | Passes the `min-release-age` |",
+     "| --- | --- | --- | --- | --- | --- | --- |",
+     (.[] | "| \(.repo) | \(.branch) | \(.path) | \(.package) | \(.versions) | \(.fixed) | \(.passes) |"),
+     "",
+     (if any(.[]; .compromised) then
+       "The advisory marks a compromised release, which the check of a pull request stops before `npm ci` installs it. No issue can skip it."
+     else
+       "To take the fix before it passes the `min-release-age`, run this in the directory of the lockfile, and commit the lockfile:",
+       "",
+       "```sh",
+       ($packages[] | "npm update \(.) --min-release-age-exclude=\(.)"),
+       "```",
+       "",
+       "To have the check of a pull request skip the advisory, close this issue as not planned, with the reason in a comment. Reopening the issue undoes that."
+     end),
+     "",
+     "The daily audit of blockr.ci updates this issue, and closes it once no lockfile holds the advisory."
+   ] | join("\n"))}'
 
 lockfiles=""
 for branch in $BRANCHES; do
   reply=$(gh api graphql --paginate -F org="$ORG" \
     -f expression="refs/heads/$branch:.github/workflows" -f query="$query")
-  lockfiles+=$(jq -r -L "$lib" --arg branch "$branch" --arg setting "$setting" \
+  lockfiles+=$(jq -r --arg branch "$branch" --arg setting "$setting" \
     "$find_lockfiles" <<< "$reply")
   lockfiles+=$'\n'
 done
@@ -129,6 +128,7 @@ work=$(mktemp -d "$RUNNER_TEMP/audit.XXXXXX")
 failed=0
 errors=0
 results=()
+actions=()
 
 for lockfile in "${lockfiles[@]}"; do
   read -r repo branch path <<< "$lockfile"
@@ -146,190 +146,82 @@ for lockfile in "${lockfiles[@]}"; do
   fi
 
   # A repo without an .npmrc there sets no min-release-age.
-  npmrc="${path%package-lock.json}.npmrc"
-  window=0
-  if gh api -H 'Accept: application/vnd.github.raw' \
-    "repos/$repo/contents/$npmrc?ref=$branch" > "$dir/npmrc" 2> /dev/null; then
-    window=$(npmrc_window < "$dir/npmrc")
-  fi
+  gh api -H 'Accept: application/vnd.github.raw' \
+    "repos/$repo/contents/${path%package-lock.json}.npmrc?ref=$branch" \
+    > "$dir/.npmrc" 2> /dev/null || rm "$dir/.npmrc"
 
-  npm audit --package-lock-only --json --prefix "$dir" \
-    > "$dir/audit.json" || true
+  status=0
+  (cd "$dir" && BASE="" GITHUB_OUTPUT="$dir/output" FINDINGS="$dir/findings.json" \
+    bash "$check") || status=$?
+  echo "::endgroup::"
 
-  if ! audit_ok "$dir/audit.json"; then
-    cat "$dir/audit.json"
-    message=$(audit_error "$dir/audit.json")
-    echo "::endgroup::"
-    echo "::error::The audit of $path of $repo@$branch failed${message:+: $message}"
+  if [ ! -f "$dir/findings.json" ]; then
+    echo "::error::The audit of $path of $repo@$branch failed."
     results+=("| $repo | $branch | $path | Audit failed |")
     failed=1
     errors=1
     continue
   fi
+  if [ "$status" -ne 0 ] || grep -qs failed=true "$dir/output"; then
+    failed=1
+  fi
 
-  count=$(jq -r "$count_by_severity" "$dir/audit.json")
-  echo "$count"
+  count=$(jq -r 'length | if . == 0 then "no advisory" elif . == 1 then "1 advisory"
+    else "\(.) advisories" end' "$dir/findings.json")
   results+=("| $repo | $branch | $path | $count |")
-
-  jq -c -L "$lib" --slurpfile lock "$dir/package-lock.json" \
-    --arg repo "$repo" --arg branch "$branch" --arg path "$path" \
-    --argjson window "$window" '
-    include "npm-audit";
-    findings($lock[0])[] |
-    . + {repo: $repo, branch: $branch, path: $path, window: $window}' \
-    "$dir/audit.json" >> "$work/findings.jsonl"
-  echo "::endgroup::"
+  jq -c --arg repo "$repo" --arg branch "$branch" --arg path "$path" \
+    '.[] | . + {$repo, $branch, $path}' "$dir/findings.json" >> "$work/findings.jsonl"
 done
 
-jq -s . "$work/findings.jsonl" > "$work/findings.json"
-
-# The issues of the advisories, the advisories to skip, and the first
-# fixed versions and their publish times.
-echo '[]' > "$work/issues.json"
-echo '{}' > "$work/skip.json"
-echo '{}' > "$work/fixes.json"
-echo '{}' > "$work/times.json"
-issues_read=1
-if read_issues > "$work/issues.json"; then
-  skipped_advisories < "$work/issues.json" > "$work/skip.json"
-else
-  echo "::error::Could not read the issues of $ISSUES_REPO, so the audit skips no advisory, and writes no issue."
-  echo '[]' > "$work/issues.json"
-  issues_read=0
-  failed=1
-fi
-mapfile -t ids < <(jq -r '.[].id' "$work/findings.json" | sort -u)
-mapfile -t packages < <(jq -r '.[].package' "$work/findings.json" | sort -u)
-if [ "${#ids[@]}" -gt 0 ]; then
-  read_fixes "${ids[@]}" > "$work/fixes.json"
-  read_times "${packages[@]}" > "$work/times.json"
-fi
-
-jq -L "$lib" --arg now "$now" \
-  --slurpfile skip "$work/skip.json" --slurpfile fixes "$work/fixes.json" \
-  --slurpfile times "$work/times.json" '
-  include "npm-audit";
-  map(classify({window: .window, now: ($now | fromdateiso8601), base: null,
-    skip: $skip[0], fixes: $fixes[0], times: $times[0]}))' \
-  "$work/findings.json" > "$work/classified.json"
-
-# A row of the summary table for each finding.
-list_findings='
-  include "npm-audit";
-  .[] |
-  "| \(.repo) | \(.branch) | \(.package) | \(.version // "") | \(.severity) | [\(.id)](\(.url)) \(.title | cell) | \(.fixed // "None") | \(result($repo) | cell) |"'
-
-found=$(jq -r -L "$lib" --arg repo "$ISSUES_REPO" "$list_findings" "$work/classified.json")
-if [ -n "$found" ]; then
-  echo "$found"
-fi
-
-# An error for each lockfile with an advisory that fails the check of a
-# pull request.
-failing=$(jq -r -L "$lib" '
-  include "npm-audit";
-  [.[] | select(fails)] | group_by([.repo, .branch, .path])[] |
-  "The lockfile \(.[0].path) of \(.[0].repo)@\(.[0].branch) holds versions with \([.[].id] | unique | length) advisories that fail the check of a pull request."' \
-  "$work/classified.json")
-if [ -n "$failing" ]; then
-  while IFS= read -r message; do
-    echo "::error::$message"
-  done <<< "$failing"
-  failed=1
-fi
-
-# What to do about each issue: open, update, reopen or close it.
-# The issue of an advisory is the oldest one that names it.
-# An issue closed as not planned stays closed, unless it is of a
-# compromised release.
-# Where a lockfile could not be downloaded or audited, $close is false.
-# An advisory in that lockfile may then look gone, so no issue is closed.
-plan='
-  include "npm-audit";
-  ($issues[0] | group_by(.id) | map({(.[0].id): .[0]}) | add // {}) as $by_id |
-  [group_by(.id)[] | issue($repo)] as $wanted |
-  ($wanted | map({(.id): true}) | add // {}) as $current |
-  ($wanted[] |
-    $by_id[.id] as $old |
-    if $old == null then . + {action: "open"}
-    elif $old.state == "closed" and $old.reason == "not_planned" and (.compromised | not) then empty
-    elif $old.state == "closed" then . + {action: "reopen", number: $old.number}
-    elif $old.title != .title or $old.body != .body then . + {action: "update", number: $old.number}
-    else empty
-    end),
-  ($by_id[] | select($close and .state == "open" and $current[.id] == null) |
-    {action: "close", id, number})'
-
-ensure_label() {
-  if ! gh api "repos/$ISSUES_REPO/labels/npm-audit" > /dev/null 2>&1; then
-    gh api "repos/$ISSUES_REPO/labels" -f name=npm-audit -f color=b60205 \
-      -f description="An npm advisory that the daily audit found in a lockfile" > /dev/null
-  fi
-}
-
-# Writes the issue of an action of the plan, and prints a line for the
+# Opens, updates or closes an issue with gh api, and lists that in the
 # summary.
-write_issue() {
-  local action=$1 id=$2 number=$3 payload=$4
-  case "$action" in
-    open)
-      ensure_label &&
-        number=$(jq '{title, body, labels: ["npm-audit"]}' <<< "$payload" |
-          gh api "repos/$ISSUES_REPO/issues" --input - | jq -r .number) &&
-        echo "- Opened #$number for $id."
-      ;;
-    update)
-      jq '{title, body}' <<< "$payload" |
-        gh api -X PATCH "repos/$ISSUES_REPO/issues/$number" --input - > /dev/null &&
-        echo "- Updated #$number for $id."
-      ;;
-    reopen)
-      jq -n '{body: "A lockfile holds a version that the advisory affects again, so the daily audit reopens this issue."}' |
-        gh api "repos/$ISSUES_REPO/issues/$number/comments" --input - > /dev/null &&
-        jq '{title, body, state: "open"}' <<< "$payload" |
-        gh api -X PATCH "repos/$ISSUES_REPO/issues/$number" --input - > /dev/null &&
-        echo "- Reopened #$number for $id."
-      ;;
-    close)
-      jq -n '{body: "No lockfile holds a version that the advisory affects any more, so the daily audit closes this issue."}' |
-        gh api "repos/$ISSUES_REPO/issues/$number/comments" --input - > /dev/null &&
-        jq -n '{state: "closed", state_reason: "completed"}' |
-        gh api -X PATCH "repos/$ISSUES_REPO/issues/$number" --input - > /dev/null &&
-        echo "- Closed #$number for $id."
-      ;;
-  esac
-}
-
-# The action of the plan, as the summary names it.
-describe() {
-  local action=$1 id=$2 number=$3
-  if [ "$action" = open ]; then
-    echo "open an issue for $id"
+# With UPDATE_ISSUES other than true, it only lists what it would do.
+declare -A past=([open]=Opened [update]=Updated [close]=Closed)
+write() {
+  local verb=$1 object=$2
+  shift 2
+  if [ "${UPDATE_ISSUES:-}" != true ]; then
+    actions+=("- Would $verb $object.")
+  elif gh api "$@" > /dev/null; then
+    actions+=("- ${past[$verb]} $object.")
   else
-    echo "$action #$number, the issue of $id"
+    echo "::error::Could not $verb $object in $ISSUES_REPO."
+    actions+=("- Could not $verb $object.")
+    failed=1
   fi
 }
 
-actions=()
-if [ "$issues_read" -eq 1 ]; then
-  close=$([ "$errors" -eq 0 ] && echo true || echo false)
-  while IFS= read -r payload; do
-    action=$(jq -r .action <<< "$payload")
-    id=$(jq -r .id <<< "$payload")
-    number=$(jq -r '.number // empty' <<< "$payload")
-    if [ "${UPDATE_ISSUES:-}" != true ]; then
-      actions+=("- Would $(describe "$action" "$id" "$number").")
-    elif line=$(write_issue "$action" "$id" "$number" "$payload"); then
-      actions+=("$line")
+# The issue of an advisory is the oldest one that names it in its title.
+if ! gh api --paginate "repos/$ISSUES_REPO/issues?labels=npm-audit&state=all&per_page=100" \
+  > "$work/issues.json"; then
+  echo "::error::Could not read the issues of $ISSUES_REPO, so the audit writes no issue."
+  failed=1
+else
+  issues=$(jq -s 'add // [] | map(select(.pull_request == null))' "$work/issues.json")
+  wanted=$(jq -s "[$issue_of]" "$work/findings.jsonl")
+  if [ "${UPDATE_ISSUES:-}" = true ]; then
+    gh api "repos/$ISSUES_REPO/labels" -f name=npm-audit -f color=b60205 > /dev/null 2>&1 || true
+  fi
+  while IFS= read -r issue; do
+    id=$(jq -r .id <<< "$issue")
+    fields=(-f title="$(jq -r .title <<< "$issue")" -f body="$(jq -r .body <<< "$issue")")
+    number=$(jq -r --arg id "$id" \
+      'map(select(.title | contains($id))) | min_by(.number) // empty | .number' <<< "$issues")
+    if [ -z "$number" ]; then
+      write open "an issue for $id" "repos/$ISSUES_REPO/issues" "${fields[@]}" -f 'labels[]=npm-audit'
     else
-      echo "::error::Could not $(describe "$action" "$id" "$number") in $ISSUES_REPO."
-      actions+=("- Could not $(describe "$action" "$id" "$number").")
-      failed=1
+      write update "#$number, the issue of $id" -X PATCH "repos/$ISSUES_REPO/issues/$number" \
+        "${fields[@]}" -f state=open
     fi
-  done < <(jq -c -L "$lib" --arg repo "$ISSUES_REPO" --argjson close "$close" \
-    --slurpfile issues "$work/issues.json" "$plan" "$work/classified.json")
-  if [ "$errors" -ne 0 ]; then
-    actions+=("- Closed no issue, since a lockfile could not be downloaded or audited.")
+  done < <(jq -c '.[]' <<< "$wanted")
+  if [ "$errors" -eq 0 ]; then
+    while read -r number id; do
+      write close "#$number, the issue of $id" -X PATCH "repos/$ISSUES_REPO/issues/$number" \
+        -f state=closed -f state_reason=completed
+    done < <(jq -r --argjson wanted "$wanted" '
+      .[] | select(.state == "open") |
+      (.title | capture("(?<id>GHSA(-[0-9a-z]{4}){3})").id) as $id |
+      select(all($wanted[]; .id != $id)) | "\(.number) \($id)"' <<< "$issues")
   fi
 fi
 
@@ -340,19 +232,13 @@ fi
   echo "| --- | --- | --- | --- |"
   printf '%s\n' "${results[@]}"
   echo
-  if [ -n "$found" ]; then
-    echo "### Advisories of high or critical severity, and of compromised releases"
-    echo
-    echo "| Repository | Branch | Package | Version | Severity | Advisory | First fixed version | Check of a pull request |"
-    echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
-    echo "$found"
-  elif [ "$errors" -eq 0 ]; then
-    echo "No version in these lockfiles has an advisory of high or critical severity, or one of a compromised release."
-  fi
   if [ "${#actions[@]}" -gt 0 ]; then
-    echo
     echo "### Issues in $ISSUES_REPO"
     echo
+    if [ "${UPDATE_ISSUES:-}" != true ]; then
+      echo "The audit writes no issue on a pull request."
+      echo
+    fi
     printf '%s\n' "${actions[@]}"
   fi
 } >> "$GITHUB_STEP_SUMMARY"

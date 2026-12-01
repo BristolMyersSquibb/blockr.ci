@@ -13,24 +13,11 @@
 # js-state or main set typescript-dir.
 # So a repo joins when it turns the job on, and stays when its lockfile
 # moves from js-state to main.
-# Each lockfile gets `npm audit --package-lock-only`.
-# Of its findings, the audit judges each advisory rated high or critical,
-# and each of a compromised release, as the check of a pull request
-# judges one that the base branch holds too
-# (.github/actions/npm-audit/npm-audit.sh).
-# The job summary lists each advisory with the repo, the branch, the
-# package and its version.
-# The run fails where the check fails a pull request.
-# An advisory whose first fixed version is younger than the
-# min-release-age of the repo's .npmrc leaves the run green.
-#
-# The audit keeps one issue per advisory in this repo, labelled npm-audit.
-# It opens the issue, updates it each day, and closes it once no lockfile
-# holds an affected version.
-# Closing the issue as not planned makes the check of a pull request and
-# the audit skip the advisory, and reopening it undoes that.
-# So the job writes issues, and on a pull request it only lists in the
-# summary what it would write.
+# Each lockfile gets the check that the typescript job runs on a pull
+# request, and the run fails where that check would.
+# The audit keeps one issue per advisory in this repo, labelled npm-audit,
+# so the job writes issues.
+# On a pull request it writes none.
 # See .github/audit/audit.sh.
 #
 # GitHub sends the notification of a failed scheduled run to whoever last
