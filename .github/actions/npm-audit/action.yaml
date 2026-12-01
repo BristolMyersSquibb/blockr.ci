@@ -1,0 +1,67 @@
+name: Audit npm dependencies
+description: >
+  Audit the lockfile of a package before npm ci installs it.
+  A compromised release fails the step, so that npm ci does not run.
+  Any other advisory rated high or critical lets npm ci run, and sets the
+  output failed when it should fail the job: one that the pull request
+  brings in, one whose first fixed version passed the min-release-age of
+  the package's .npmrc, and one that no release fixes.
+  One whose first fixed version is younger than the min-release-age only
+  warns, with the time when that version passes it.
+  An advisory whose issue in issues-repo is closed as not planned is
+  skipped.
+  See npm-audit.sh.
+
+inputs:
+  directory:
+    description: >
+      Directory of the package's package.json and package-lock.json,
+      relative to the repository root.
+    required: false
+    default: '.'
+  base:
+    description: >
+      Commit of the base branch, whose lockfile tells the advisories that
+      a pull request brings in from those it finds there already.
+      Defaults to the base of the pull request in the event payload.
+      Outside a pull request it is empty, and every advisory counts as
+      one that the base branch holds.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  issues-repo:
+    description: >
+      Repository whose issues labelled npm-audit hold the advisories to
+      skip: those closed as not planned.
+      The daily audit of blockr.ci opens one issue there per advisory.
+    required: false
+    default: BristolMyersSquibb/blockr.ci
+  github-token:
+    description: >
+      Token for the GitHub API, which the step uses to download the
+      lockfile of the base branch and to read the issues and the
+      advisories.
+      Reading the repository's contents is all it needs.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  failed:
+    description: >
+      'true' when the audit found an advisory that fails the job, without
+      stopping npm ci.
+    value: ${{ steps.audit.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Audit the lockfile
+      id: audit
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        BASE: ${{ inputs.base }}
+        ISSUES_REPO: ${{ inputs.issues-repo }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        SCRIPT_DIR: ${{ github.action_path }}
+      run: bash "$SCRIPT_DIR/npm-audit.sh"

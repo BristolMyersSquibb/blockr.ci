@@ -693,6 +693,7 @@ The dependency-resolution and deploy helpers in the same tree —
 too, and callable the same way. So is `revdep-report`, which composes
 `revdep.yaml`'s comment on its informational downstreams from the
 outcome each leg records.
+So is `npm-audit`, which audits the lockfile of a package before `npm ci` installs it, as [TypeScript gates](#typescript-gates) describes.
 
 Each action's script is exercised by `bats` under
 `.github/actions/tests/`, which `bats.yaml` runs on any change below
@@ -1030,8 +1031,8 @@ jobs:
 - **pkgdown-dev** — `pkgdown::build_site(devel = TRUE)`, artifact upload, no deploy — PR gate; for a package with a script `docs`, the site holds its TypeScript reference, and the job checks the site's links — see [TypeScript reference](#typescript-reference)
 - **Coverage** via `covr::package_coverage()` + codecov, optional threshold — PR gate; Codecov merges it with the TypeScript coverage of the `typescript` job
 - **Docs freshness** — regenerate `man/` + `NAMESPACE` with the roxygen2 version pinned in `DESCRIPTION` (`Config/roxygen2/version`, or legacy `RoxygenNote`) and fail on drift — PR gate
-- **TypeScript gates** — an audit of the lockfile, the package's `typecheck`, `lint`, `test` and `build` scripts, an upload of the tests' coverage to Codecov, and a check that the build leaves `inst/` as committed — PR gate, off unless `typescript-dir` is set — see [TypeScript gates](#typescript-gates)
-- **Daily lockfile audit** — `npm audit` of the lockfile of each caller that sets `typescript-dir`, every day, failing on an advisory of high or critical severity — see [Daily lockfile audit](#daily-lockfile-audit)
+- **TypeScript gates** — an audit of the lockfile, which waits out the `min-release-age` of a fix, the package's `typecheck`, `lint`, `test` and `build` scripts, an upload of the tests' coverage to Codecov, and a check that the build leaves `inst/` as committed — PR gate, off unless `typescript-dir` is set — see [TypeScript gates](#typescript-gates)
+- **Daily lockfile audit** — `npm audit` of the lockfile of each caller that sets `typescript-dir`, every day, with one issue per advisory, failing where the `typescript` job fails a pull request — see [Daily lockfile audit](#daily-lockfile-audit)
 - **Full check** — 3-platform matrix (macOS, Windows, Ubuntu oldrel) — merge-queue gate, plus Ubuntu devel on every push to a labelled release PR, and at the queue too with `image` — see [Release mode](#release-mode)
 - **Reverse-dependency checks** against configurable downstream packages — merge-queue gate, plus an informational tier that reports to the pull request without gating — see [Informational downstreams](#informational-downstreams)
 - **CRAN pre-submission checks** — AddressSanitizer, UndefinedBehaviorSanitizer, valgrind, `rchk` and the Suggests-free build in the R-hub containers, plus a CRAN-style reverse dependency check, on every push to a labelled release PR — see [Release mode](#release-mode)
@@ -1096,16 +1097,43 @@ The steps that run npm and the package's scripts run code from every package in 
 For the same reason, the checkout leaves no token in the clone.
 By default, `actions/checkout` writes the job's token into the git config of the clone, where any later step can read it.
 
-Before `npm ci` installs anything, `npm audit --package-lock-only --audit-level=high` checks the lockfile against the advisories that the npm registry serves.
-A version with an advisory rated high or critical fails the job before `npm ci` installs it.
-The package's scripts need `npm ci`, so they do not run either.
-The level is `high` rather than `critical`, because the advisory for the compromised debug 4.4.2 is rated high.
+Before `npm ci` installs anything, `npm audit --package-lock-only` checks the lockfile against the advisories that the npm registry serves.
+The job looks at each advisory rated high or critical, and at each that marks a release as compromised, whatever its severity.
 Advisories rated moderate or low show in the log without failing the job.
 The job then runs `npm ci --no-audit --ignore-scripts`.
 By default, `npm ci` audits the packages as well, but it reports only after the install, and it never fails the job.
 
-An advisory published after the lockfile was committed fails the next pull request, whatever that pull request changes.
-To replace a version that fails the audit, run `npm audit fix --package-lock-only`.
+The advisory of a compromised release carries CWE-506, Embedded Malicious Code, as those of chalk 5.6.1 and debug 4.4.2 do.
+The advisory of debug 4.4.2 is rated high, not critical.
+So the job finds a compromised release by its CWE, whatever the severity of its advisory.
+Such a release fails the job before `npm ci` installs it.
+The package's scripts need `npm ci`, so they do not run either.
+
+Any other advisory lets `npm ci` and the scripts run.
+The job then decides at its last step, by comparing the lockfile of the pull request with the one of its base branch:
+
+| The advisory | The job |
+| --- | --- |
+| Is in the lockfile of the pull request, and not in that of the base branch | Fails |
+| Is in both, and its first fixed version is younger than the `min-release-age` of the package's `.npmrc` | Warns, and gives the time when that version passes the `min-release-age` |
+| Is in both, and its first fixed version passed the `min-release-age` | Fails |
+| Is in both, and no release fixes it | Fails |
+| Has an issue in this repository that is closed as not planned | Skips it |
+
+The `min-release-age` holds a new release out of the lockfile for its first days.
+An advisory is often published together with the release that fixes it, so the job waits for that release as npm does.
+Once the release passes the `min-release-age`, a plain `npm update` takes the fix, and the job fails until a pull request does that.
+To take the fix sooner, see [Taking a fix early](#taking-a-fix-early).
+The first fixed version comes from the [GitHub advisory database](https://github.com/advisories), and its publish time from `npm view <package> time`, since `npm audit` does not account for the `min-release-age`.
+For a lockfile that holds several versions of a package, the job decides for each version.
+
+The audit step gets the job's token, which can only read.
+With it, the step downloads the lockfile of the base branch, and reads the issues of this repository and the advisory database.
+Outside a pull request there is no base branch, and the audit judges every advisory as one that the base branch holds.
+
+An advisory published after the lockfile was committed is in both lockfiles.
+Once its fix passes the `min-release-age`, it fails the next pull request, whatever that pull request changes.
+To replace such a version, run `npm audit fix --package-lock-only`.
 It updates the lockfile without installing anything.
 
 With `--ignore-scripts`, no install script runs, neither one of a dependency nor one of the package itself.
@@ -1163,22 +1191,56 @@ downloads one, for the reason given under [Quarto pin](#quarto-pin).
 Bump it deliberately.
 A bump changes every `setup-node` step in the workflows here, the ones for the [prebuilt image](#prebuilt-image) included.
 
+#### Taking a fix early
+
+A pull request takes a fix before it passes the `min-release-age` with `npm update`, run in the package's directory.
+For cross-spawn, the command is:
+
+```sh
+npm update cross-spawn --min-release-age-exclude=cross-spawn
+```
+
+The exemption sits on the command line alone, and the pull request commits the lockfile.
+Then `npm ci` installs the fixed version from the lockfile, and a later `npm install` keeps it.
+A plain `npm update` puts the vulnerable version back while the fix is younger than the `min-release-age`.
+The job then fails on the advisory, as one that the pull request brings in.
+
+A `min-release-age-exclude` in the package's `.npmrc` fails the job.
+The exemption of npm names a whole package, so a committed one would let every later release of that package skip the `min-release-age`.
+
+#### Skipping an advisory
+
+The daily audit opens one issue per advisory in this repository, labelled `npm-audit`, as [Daily lockfile audit](#daily-lockfile-audit) describes.
+Closing that issue as not planned, with the reason in a comment, makes the job and the daily audit skip the advisory.
+Reopening the issue undoes that.
+The advisory of a compromised release cannot be skipped.
+
 #### Daily lockfile audit
 
-The `audit.yaml` workflow audits the lockfile of each caller every day, with `npm audit --package-lock-only --audit-level=high`.
+The `audit.yaml` workflow audits the lockfile of each caller every day, with `npm audit --package-lock-only`.
 The audit checks the versions in the lockfile against the advisories that the npm registry serves, and installs nothing.
 An advisory can be published after a version entered a lockfile, and a check that runs with each pull request sees it only at the next one.
 Dependabot alerts read only the default branch, and the callers hold their lockfiles on `js-state`.
 
 The callers are the public repositories of the organisation whose workflows on `js-state` or `main` set `typescript-dir`.
 So a repository joins the audit when it turns the job on, without an edit to this repository.
-The lockfile of a caller is the `package-lock.json` in its `typescript-dir`.
-The level is `high`, because `critical` would let through the compromised debug 4.4.2, which [its advisory](https://github.com/advisories/GHSA-4x49-vf9v-38px) rates high.
+The lockfile of a caller is the `package-lock.json` in its `typescript-dir`, and the `.npmrc` beside it gives the `min-release-age`.
 
-An advisory of high or critical severity fails the run.
-The job summary lists it with the repository, the branch, the package and its version.
+The audit judges each advisory as the `typescript` job judges one that the base branch holds too.
+So the run fails on a compromised release, on an advisory whose first fixed version passed the `min-release-age`, and on one that no release fixes.
+An advisory whose first fixed version is younger than the `min-release-age` leaves the run green.
+The job summary lists each advisory with the repository, the branch, the package and its version, and with what the `typescript` job does about it.
 A lockfile that the workflow cannot download or audit fails the run too, and so does finding no caller at all.
 GitHub sends the notification of a failed scheduled run to whoever last changed the workflow's schedule ([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
+
+The audit keeps one issue per advisory in this repository, labelled `npm-audit`.
+The issue lists the repositories, branches and versions that the advisory affects, the first fixed version with the time when it passes the `min-release-age`, and the command that takes the fix early.
+The audit updates the issue every day, and closes it as completed once no lockfile holds a version that the advisory affects.
+It reopens the issue when the advisory comes back.
+It leaves an issue closed as not planned alone, unless the advisory is of a compromised release.
+While a lockfile cannot be downloaded or audited, the audit closes no issue, since the advisories of that lockfile would look gone.
+So the workflow needs `issues: write`.
+On a pull request, it writes no issue, and the job summary lists what it would write.
 
 ### TypeScript reference
 
@@ -1204,6 +1266,7 @@ The job `deploy-branch`, which runs no code of npm packages, then pushes the sit
 The token in `BLOCKR_PAT` stays within reach of that code, in these jobs as in the `typescript` job.
 That is one more reason to give it only the read access that [Secrets](#secrets) describes.
 Before `npm ci --no-audit --ignore-scripts` installs anything, the jobs audit the lockfile as the `typescript` job does.
+Where the audit fails a job for an advisory that is not of a compromised release, the `pkgdown-dev` job fails at its last step, after it uploads the site, and the `pkgdown` job deploys no site.
 The pre-scripts of `docs` and `linkcheck` still run.
 In `predocs`, a package installs the types that it builds against, as it does before its other scripts.
 A package that builds against blockr.core installs core's types there with `blockr.core::install_js_types()`.

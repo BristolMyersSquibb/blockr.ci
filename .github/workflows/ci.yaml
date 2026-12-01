@@ -473,6 +473,9 @@ jobs:
   # config of the clone, where any later step can read it.
   # As in the typescript job, the lockfile is audited before npm ci
   # installs anything, npm ci runs no install script, and Node is 24.
+  # Where the audit fails the job for an advisory that is not a
+  # compromised release, it does so at the last step, after the upload of
+  # the site.
   # The pre-scripts of the two scripts still run.
   # In its script predocs, a package installs the types that it builds
   # against, such as blockr.core's.
@@ -556,8 +559,9 @@ jobs:
           cache: npm
 
       - name: Audit npm dependencies
+        id: audit
         if: steps.docs.outputs.run == 'true'
-        run: npm audit --package-lock-only --audit-level=high
+        uses: $/.github/actions/npm-audit
 
       - name: Install npm dependencies
         if: steps.docs.outputs.run == 'true'
@@ -583,6 +587,13 @@ jobs:
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
+
+      # The audit let npm ci and the build run, as in the typescript job.
+      - name: Fail on the audit of npm dependencies
+        if: ${{ !cancelled() && steps.audit.outputs.failed == 'true' }}
+        run: |
+          echo "::error::The audit of the npm dependencies found an advisory that fails the job. The step Audit npm dependencies names it."
+          exit 1
 
   # ── Test coverage (PR gate, optional threshold) ──────────────────────
 
@@ -906,16 +917,31 @@ jobs:
 
       # The audit checks the lockfile against the advisories
       # that the npm registry serves, and installs nothing.
-      # A version with an advisory rated high or critical fails the job here,
-      # before npm ci installs it.
+      # A compromised release fails the job here, before npm ci installs it.
       # The later steps all need npm ci, so they are skipped as well.
-      # The level is high rather than critical,
-      # because the advisory for the compromised debug 4.4.2 is rated high.
+      # Any other advisory rated high or critical lets npm ci run.
+      # The audit fails the job at its last step on an advisory that the
+      # pull request brings in.
+      # It does the same on one that the base branch holds too, once the
+      # first fixed version passed the min-release-age of the package's
+      # .npmrc, and on one that no release fixes.
+      # Until the first fixed version passes the min-release-age, an
+      # advisory that the base branch holds only warns.
+      # One whose issue in blockr.ci is closed as not planned is skipped.
+      # See .github/actions/npm-audit/npm-audit.sh.
       # The install skips the audit that npm ci runs by default.
       # That audit would repeat this one, and it reports only
       # after the install, without failing the job.
+      #
+      # The step gets the job's token, which can only read.
+      # With it, the step downloads the lockfile of the base branch, and
+      # reads the issues of blockr.ci and the GitHub advisory database.
+      # It runs before npm ci installs anything.
       - name: Audit npm dependencies
-        run: npm audit --package-lock-only --audit-level=high
+        id: audit
+        uses: $/.github/actions/npm-audit
+        with:
+          directory: ${{ inputs.typescript-dir }}
 
       # With --ignore-scripts, npm ci runs no install script, neither one of
       # a dependency nor one of the package itself.
@@ -984,6 +1010,14 @@ jobs:
           git diff --cached --stat -- inst
           exit 1
         shell: bash
+
+      # The audit let npm ci and the gates run, so that one run reports
+      # every gate that fails.
+      - name: Fail on the audit of npm dependencies
+        if: ${{ !cancelled() && steps.audit.outputs.failed == 'true' }}
+        run: |
+          echo "::error::The audit of the npm dependencies found an advisory that fails the job. The step Audit npm dependencies names it."
+          exit 1
 
   # ── Full R CMD check (multi-platform, merge queue gate) ──────────────
 

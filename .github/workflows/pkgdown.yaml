@@ -251,9 +251,13 @@ jobs:
           node-version: '24'
           cache: npm
 
+      # Outside a pull request there is no base branch to compare with.
+      # So the audit judges every advisory as one that the branch held
+      # before the push.
       - name: Audit npm dependencies
+        id: audit
         if: steps.docs.outputs.run == 'true'
-        run: npm audit --package-lock-only --audit-level=high
+        uses: $/.github/actions/npm-audit
 
       - name: Install npm dependencies
         if: steps.docs.outputs.run == 'true'
@@ -275,6 +279,14 @@ jobs:
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
+
+      # As in ci.yaml, the audit let npm ci and the build run.
+      # A failure here deploys no site, as a broken link does.
+      - name: Fail on the audit of npm dependencies
+        if: steps.audit.outputs.failed == 'true'
+        run: |
+          echo "::error::The audit of the npm dependencies found an advisory that fails the job. The step Audit npm dependencies names it."
+          exit 1
 
       # The job deploy-branch pushes this site to gh-pages.
       # Without include-hidden-files, the upload would leave out the
