@@ -1130,7 +1130,7 @@ step and needs no `build` script.
 The tests write their coverage as LCOV to `coverage/lcov.info` in that directory.
 Vitest, Jest and c8 write their reports to `coverage/`, and their `lcov` reporter names the file `lcov.info`.
 Every package that runs the job reports its coverage, so the job fails when the tests pass without writing the file.
-Otherwise the job uploads the file to Codecov under the flag `typescript`.
+Otherwise the job uploads the file to Codecov under the flag `ts`.
 The `coverage` job uploads the R coverage under the flag `r`, and both uploads name the head commit of the pull request.
 So Codecov merges them into one report, and shows the coverage of each language beside the total.
 As for the `coverage` job, a refusal or an outage at Codecov leaves the job green.
