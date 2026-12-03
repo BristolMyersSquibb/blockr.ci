@@ -836,6 +836,8 @@ jobs:
   #
   # The JS a package builds against ships inside its R dependencies, as
   # blockr.core's types do, so R and the hard dependencies come first.
+  # The package itself comes next, so that its scripts can call its own R
+  # functions as well.
   # Each script runs once npm ci has succeeded, so one run reports every
   # gate that fails.  Node is pinned to the 24 LTS line, which the runner
   # image caches, so setup-node downloads nothing; bump it deliberately.
@@ -905,6 +907,19 @@ jobs:
           GITHUB_PAT: ${{ secrets.BLOCKR_PAT || github.token }}
         with:
           dependencies: '"hard"'
+
+      # A package's scripts can call R functions of the package itself,
+      # as blockr.core's scripts can call blockr.core::install_js_types().
+      # So the job installs the package once its dependencies are in place.
+      # The package sits at the root of the repository,
+      # which may differ from typescript-dir.
+      # The step downloads nothing, so it runs without GITHUB_PAT, as the npm
+      # steps do.
+      # Installing a package runs its R code, which therefore cannot read the
+      # token.
+      - name: Install the package
+        working-directory: ${{ github.workspace }}
+        run: R CMD INSTALL .
 
       - uses: actions/setup-node@v7
         with:
