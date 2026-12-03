@@ -1084,7 +1084,10 @@ jobs:
 
 The job installs R and the package's hard dependencies first, as `lint`
 does, since the JS a package builds against ships inside its R
-dependencies, such as blockr.core's types. Then it installs Node 24 and
+dependencies, such as blockr.core's types.
+It installs the package itself next, with `R CMD INSTALL` at the root of the repository.
+So the package's scripts can call the package's own R functions too, as blockr.core's scripts can call `blockr.core::install_js_types()`.
+Then it installs Node 24 and
 the package's npm dependencies from its lockfile with `npm ci`, and runs
 `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` in
 that directory. The scripts are the package's own, so the job assumes
@@ -1095,6 +1098,8 @@ Only the steps that install the R dependencies get the token in `BLOCKR_PAT`.
 The steps that run npm and the package's scripts run code from every package in the lockfile, so they run without it.
 For the same reason, the checkout leaves no token in the clone.
 By default, `actions/checkout` writes the job's token into the git config of the clone, where any later step can read it.
+The step that installs the package itself downloads nothing, so it runs without the token as well.
+Installing a package runs its R code, which therefore cannot read the token.
 
 Before `npm ci` installs anything, `npm audit --package-lock-only` checks the lockfile against the advisories that the npm registry serves.
 The job takes each advisory rated high or critical, and each of a compromised release, which carries CWE-506 whatever its severity.

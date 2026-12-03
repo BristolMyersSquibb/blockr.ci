@@ -836,6 +836,8 @@ jobs:
   #
   # The JS a package builds against ships inside its R dependencies, as
   # blockr.core's types do, so R and the hard dependencies come first.
+  # The package itself comes next, so that its scripts can call its own R
+  # functions as well.
   # Each script runs once npm ci has succeeded, so one run reports every
   # gate that fails.  Node is pinned to the 24 LTS line, which the runner
   # image caches, so setup-node downloads nothing; bump it deliberately.
@@ -859,8 +861,12 @@ jobs:
   # uploads name the head commit of the pull request.
   # So Codecov merges them into one report.
   #
-  # The Codecov token reaches the upload step alone, through the token
-  # input of the action, since the npm packages run their code in this job.
+  # The npm packages run their code in this job, so the Codecov token
+  # reaches the action alone, through its token input.
+  # But the action writes the token into GITHUB_ENV, which sets it for
+  # every later step.
+  # So the upload comes after the build, the last step that runs the code
+  # of npm packages.
   # The action exits 0 when Codecov refuses the upload or is down, unless
   # fail_ci_if_error is set.
   # So a failure on Codecov's side leaves the job green, as it does the
@@ -905,6 +911,19 @@ jobs:
           GITHUB_PAT: ${{ secrets.BLOCKR_PAT || github.token }}
         with:
           dependencies: '"hard"'
+
+      # A package's scripts can call R functions of the package itself,
+      # as blockr.core's scripts can call blockr.core::install_js_types().
+      # So the job installs the package once its dependencies are in place.
+      # The package sits at the root of the repository,
+      # which may differ from typescript-dir.
+      # The step downloads nothing, so it runs without GITHUB_PAT, as the npm
+      # steps do.
+      # Installing a package runs its R code, which therefore cannot read the
+      # token.
+      - name: Install the package
+        working-directory: ${{ github.workspace }}
+        run: R CMD INSTALL .
 
       - uses: actions/setup-node@v7
         with:
@@ -966,15 +985,6 @@ jobs:
           exit 1
         shell: bash
 
-      - name: Upload coverage to Codecov
-        if: ${{ !cancelled() && steps.lcov.outcome == 'success' }}
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ${{ inputs.typescript-dir }}/coverage/lcov.info
-          disable_search: true
-          flags: ts
-
       - name: Build
         id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -995,6 +1005,17 @@ jobs:
           git diff --cached --stat -- inst
           exit 1
         shell: bash
+
+      # After the build, since the action sets the token for every later
+      # step, as the comment above the job explains.
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() && steps.lcov.outcome == 'success' }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ${{ inputs.typescript-dir }}/coverage/lcov.info
+          disable_search: true
+          flags: ts
 
       # The audit lets npm ci and the gates run, so that one run reports
       # every gate that fails.
