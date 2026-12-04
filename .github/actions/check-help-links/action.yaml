@@ -19,6 +19,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Ensure xml2 and yaml
+      shell: bash
+      run: |
+        Rscript -e 'for (pkg in c("xml2", "yaml")) if (!requireNamespace(pkg, quietly = TRUE)) install.packages(pkg, repos = Sys.getenv("RSPM", unset = "https://cloud.r-project.org"))'
+
     - name: Check
       shell: bash
       env:
