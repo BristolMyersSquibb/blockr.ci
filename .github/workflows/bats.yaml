@@ -30,7 +30,7 @@ jobs:
           use-public-rspm: true
 
       - name: Install action-test R dependencies
-        run: Rscript -e 'install.packages(c("pkgdepends", "jsonlite", "desc"))'
+        run: Rscript -e 'install.packages(c("pkgdepends", "jsonlite", "desc", "xml2", "yaml"))'
 
       - name: Run bats tests
         run: .github/actions/tests/bats/bin/bats .github/actions/tests/

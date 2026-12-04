@@ -1027,7 +1027,7 @@ jobs:
 
 - **Lint** with a canonical lintr config (`object_name_linter = NULL`) — PR gate
 - **Smoke test** — single-platform R CMD check — PR gate
-- **pkgdown-dev** — `pkgdown::build_site(devel = TRUE)`, artifact upload, no deploy — PR gate; for a package with a script `docs`, the site holds its TypeScript reference, and the job checks the site's links — see [TypeScript reference](#typescript-reference)
+- **pkgdown-dev** — `pkgdown::build_site(devel = TRUE)`, artifact upload, no deploy — PR gate; for a package with a script `docs`, the site holds its TypeScript reference, and the job checks the site's links and the code spans that downlit links to R's help — see [TypeScript reference](#typescript-reference)
 - **Coverage** via `covr::package_coverage()` + codecov, optional threshold — PR gate; Codecov merges it with the TypeScript coverage of the `typescript` job
 - **Docs freshness** — regenerate `man/` + `NAMESPACE` with the roxygen2 version pinned in `DESCRIPTION` (`Config/roxygen2/version`, or legacy `RoxygenNote`) and fail on drift — PR gate
 - **TypeScript gates** — an audit of the lockfile, the package's `typecheck`, `lint`, `test` and `build` scripts, an upload of the tests' coverage to Codecov, and a check that the build leaves `inst/` as committed — PR gate, off unless `typescript-dir` is set — see [TypeScript gates](#typescript-gates)
@@ -1206,10 +1206,10 @@ There, `docs` runs TypeDoc with `typedoc-plugin-markdown`, and `linkcheck` runs 
 
 The `pkgdown-dev` job of `ci.yaml` and the `pkgdown` job of `pkgdown.yaml` look for the script `docs`.
 With one, they install Node 24 and the npm dependencies, and run `npm run docs` just before pkgdown builds the site.
-After the build, they run `npm run linkcheck`.
-TypeDoc's warnings fail `docs`, and a broken link fails `linkcheck`.
-Either failure fails the job, so `pkgdown.yaml` deploys no site with a broken link.
-The `pkgdown-dev` job checks the links after it uploads the site, so the site of a failed check can be downloaded.
+After the build, they run `npm run linkcheck`, and then the action `check-help-links`, which [Links to R's help](#links-to-rs-help) describes.
+TypeDoc's warnings fail `docs`, a broken link fails `linkcheck`, and a code span linked to R's help fails `check-help-links`.
+Each failure fails the job, so `pkgdown.yaml` deploys no site with a broken link or with a code span linked to R's help.
+The `pkgdown-dev` job runs the checks after it uploads the site, so the site of a failed check can be downloaded.
 The jobs build the site of a package without the script `docs` as before.
 
 The scripts run the code of npm packages, TypeDoc and its plugins among them.
@@ -1224,6 +1224,27 @@ The pre-scripts of `docs` and `linkcheck` still run.
 In `predocs`, a package installs the types that it builds against, as it does before its other scripts.
 A package that builds against blockr.core installs core's types there with `blockr.core::install_js_types()`.
 TypeDoc reads those types, as the compiler does.
+
+#### Links to R's help
+
+When pkgdown builds the site, the package downlit links some inline code spans to R's help pages.
+It links a span that holds an R call without arguments, such as `open()`, to the help page of the function of that name.
+It finds that function in the package, in an attached package or in base R.
+The pages that pkgdown builds from sources under `vignettes/articles/` are the client guides and the TypeScript reference.
+There, such a span names a function or a method of the package's client, so a link to a help page of base R is wrong.
+A reader finds such a link only by following it.
+
+So after the link check, the jobs run the action `check-help-links` on the built site.
+The site's `pkgdown.yml` lists each article by the path of its source.
+From that list, the action takes the pages that pkgdown built from sources under `vignettes/articles/`.
+On each of these pages, it fails on every link that downlit put inside a code span and that leads to a help page of base R.
+It names the page, the span and the help page of each.
+It leaves out a span that names its package, such as `base::open()`, and a span inside a link of the author's own.
+A vignette, a source in `vignettes/` itself, is about R, so the action leaves its links to R's help alone.
+The action runs after a failed link check too, so that one run reports what both checks find.
+
+To fix a span that the action reports, put the span in a link to what it names, as `` [`open()`](typescript/Store.html#storeopen) ``, since downlit leaves a span in a link alone.
+If the span means R's function, name the function's package, as `base::open()`.
 
 ### Prebuilt image
 

@@ -461,6 +461,11 @@ jobs:
   # the links of the built site.
   # TypeDoc's warnings fail the script docs, and a broken link fails the
   # script linkcheck.
+  # Then the action check-help-links reads the client guides and the
+  # TypeScript reference, the pages built from vignettes/articles/.
+  # It fails on each code span there that downlit linked to a help page
+  # of base R, since such a span names a function or a method of the
+  # client.
   # The job builds the site of a package without a script docs as before.
   # The pkgdown workflow runs the same steps before it deploys the site.
   #
@@ -569,6 +574,7 @@ jobs:
         run: npm run docs
 
       - name: Build site (devel)
+        id: site
         run: pkgdown::build_site(devel = TRUE, new_process = FALSE, install = FALSE)
         shell: Rscript {0}
 
@@ -579,11 +585,21 @@ jobs:
           path: docs/
           if-no-files-found: error
 
-      # The check comes after the upload, so that the site of a failed
+      # The checks come after the upload, so that the site of a failed
       # check can be downloaded.
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
+
+      # The check runs after a failed link check too, so that one run
+      # reports what both checks find.
+      # This job does not set pkgdown's development mode, so pkgdown writes
+      # the site into docs/.
+      - name: Check the spans that downlit links to R's help
+        if: ${{ !cancelled() && steps.site.outcome == 'success' && steps.docs.outputs.run == 'true' }}
+        uses: $/.github/actions/check-help-links
+        with:
+          site-dir: docs
 
       # The audit lets npm ci and the build run, as in the typescript job.
       - name: Fail on the audit of npm dependencies

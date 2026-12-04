@@ -58,7 +58,10 @@
 # A package whose package.json has a script docs builds its TypeScript
 # reference with that script, just before the site.
 # After the build, the job checks the links of the site with the
-# package's script linkcheck, and deploys nothing if a link is broken.
+# package's script linkcheck.
+# Then the action check-help-links checks the code spans that downlit
+# links to R's help.
+# The job deploys nothing if either check fails.
 # The pkgdown-dev job of ci.yaml runs the same steps, and explains them.
 # As there, only the steps that install the R dependencies get
 # GITHUB_PAT, and the checkout leaves no token in the clone.
@@ -268,6 +271,7 @@ jobs:
       # Elsewhere the variable is empty, which leaves the mode to
       # _pkgdown.yml.
       - name: Build site
+        id: site
         env:
           PKGDOWN_DEV_MODE: ${{ github.ref == 'refs/heads/js-state' && 'devel' || '' }}
         run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
@@ -276,6 +280,15 @@ jobs:
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
+
+      # As in ci.yaml, the check runs after a failed link check too.
+      # On js-state, the step Build site sets pkgdown's development mode, so
+      # the check reads the site in docs/dev/.
+      - name: Check the spans that downlit links to R's help
+        if: ${{ !cancelled() && steps.site.outcome == 'success' && steps.docs.outputs.run == 'true' }}
+        uses: $/.github/actions/check-help-links
+        with:
+          site-dir: ${{ github.ref == 'refs/heads/js-state' && 'docs/dev' || 'docs' }}
 
       # As in ci.yaml, the audit lets npm ci and the build run.
       - name: Fail on the audit of npm dependencies
