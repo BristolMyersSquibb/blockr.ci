@@ -169,10 +169,10 @@ EOF
   assert_output --partial '::error::articles/client.html: downlit links the span `open()`'
 }
 
-@test "no pkgdown.yml: failure naming the directory" {
+@test "no pkgdown.yml: failure" {
   mkdir -p docs
 
   run Rscript "$SCRIPT"
   assert_failure
-  assert_output --partial "'docs' holds no pkgdown.yml"
+  assert_output --partial "docs/pkgdown.yml"
 }

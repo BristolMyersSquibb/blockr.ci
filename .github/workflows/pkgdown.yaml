@@ -270,11 +270,21 @@ jobs:
       # On js-state, pkgdown writes the site into docs/dev/.
       # Elsewhere the variable is empty, which leaves the mode to
       # _pkgdown.yml.
+      # The step gives the check below the directory that pkgdown wrote the
+      # site into.
+      # The function build_site_github_pages() builds into docs/, through an
+      # override of the destination.
+      # That override does not move the site of an object that as_pkgdown()
+      # built before.
+      # So the step builds the object with the same override.
       - name: Build site
         id: site
         env:
           PKGDOWN_DEV_MODE: ${{ github.ref == 'refs/heads/js-state' && 'devel' || '' }}
-        run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
+        run: |
+          pkg <- pkgdown::as_pkgdown(".", override = list(destination = "docs"))
+          pkgdown::build_site_github_pages(pkg, new_process = FALSE, install = FALSE)
+          cat("dir=", pkg$dst_path, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
         shell: Rscript {0}
 
       - name: Check the links of the site
@@ -282,13 +292,11 @@ jobs:
         run: npm run linkcheck
 
       # As in ci.yaml, the check runs after a failed link check too.
-      # On js-state, the step Build site sets pkgdown's development mode, so
-      # the check reads the site in docs/dev/.
       - name: Check the spans that downlit links to R's help
         if: ${{ !cancelled() && steps.site.outcome == 'success' && steps.docs.outputs.run == 'true' }}
         uses: $/.github/actions/check-help-links
         with:
-          site-dir: ${{ github.ref == 'refs/heads/js-state' && 'docs/dev' || 'docs' }}
+          site-dir: ${{ steps.site.outputs.dir }}
 
       # As in ci.yaml, the audit lets npm ci and the build run.
       - name: Fail on the audit of npm dependencies

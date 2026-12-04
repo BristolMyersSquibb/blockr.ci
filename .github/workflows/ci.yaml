@@ -573,9 +573,14 @@ jobs:
         if: steps.docs.outputs.run == 'true'
         run: npm run docs
 
+      # The step gives the check below the directory that pkgdown wrote the
+      # site into.
       - name: Build site (devel)
         id: site
-        run: pkgdown::build_site(devel = TRUE, new_process = FALSE, install = FALSE)
+        run: |
+          pkg <- pkgdown::as_pkgdown(".")
+          pkgdown::build_site(pkg, devel = TRUE, new_process = FALSE, install = FALSE)
+          cat("dir=", pkg$dst_path, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
         shell: Rscript {0}
 
       - name: Upload built site
@@ -593,13 +598,11 @@ jobs:
 
       # The check runs after a failed link check too, so that one run
       # reports what both checks find.
-      # This job does not set pkgdown's development mode, so pkgdown writes
-      # the site into docs/.
       - name: Check the spans that downlit links to R's help
         if: ${{ !cancelled() && steps.site.outcome == 'success' && steps.docs.outputs.run == 'true' }}
         uses: $/.github/actions/check-help-links
         with:
-          site-dir: docs
+          site-dir: ${{ steps.site.outputs.dir }}
 
       # The audit lets npm ci and the build run, as in the typescript job.
       - name: Fail on the audit of npm dependencies

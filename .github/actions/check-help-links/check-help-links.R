@@ -29,18 +29,6 @@
 #   SITE_DIR : the directory that pkgdown built the site into
 
 site_dir <- Sys.getenv("SITE_DIR")
-meta_path <- file.path(site_dir, "pkgdown.yml")
-
-if (!file.exists(meta_path)) {
-  writeLines(
-    sprintf(
-      "::error::check-help-links: '%s' holds no pkgdown.yml. %s",
-      site_dir,
-      "Pass the directory that pkgdown built the site into."
-    )
-  )
-  quit(status = 1L)
-}
 
 help_links <- function(page) {
 
@@ -56,7 +44,8 @@ help_links <- function(page) {
   sprintf("%s: downlit links the span `%s` to %s", page, span[keep], help[keep])
 }
 
-articles <- unlist(yaml::read_yaml(meta_path)[["articles"]])
+meta <- yaml::read_yaml(file.path(site_dir, "pkgdown.yml"))
+articles <- unlist(meta[["articles"]])
 pages <- file.path("articles", articles[grepl("^articles/", names(articles))])
 found <- unlist(lapply(pages, help_links))
 

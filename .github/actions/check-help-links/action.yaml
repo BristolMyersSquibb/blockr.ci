@@ -7,13 +7,13 @@ description: >
   The check leaves out a span that names its package, such as
   `base::open()`.
   Run it after pkgdown built the site.
-  It reads the site with xml2 and yaml, which pkgdown imports.
 
 inputs:
   site-dir:
     description: >
       The directory that pkgdown built the site into, which holds the
-      site's pkgdown.yml: docs, or docs/dev in pkgdown's development mode.
+      site's pkgdown.yml.
+      It is `dst_path` of the object that `pkgdown::as_pkgdown()` returns.
     required: true
 
 runs:
