@@ -7,11 +7,11 @@ setup() {
   SCRIPT="$BATS_TEST_DIRNAME/../remove-help-links/remove-help-links.R"
   cd "$BATS_TEST_TMPDIR"
   export SITE_DIR=docs
-  export PKGDOWN_OBJECT="$BATS_TEST_TMPDIR/pkgdown.rds"
+  export PKGDOWN_OBJECT_FILE="$BATS_TEST_TMPDIR/pkgdown.rds"
 
   # The script reads only the site's directory from the object, unless the
   # site holds llms.txt.
-  Rscript -e 'saveRDS(list(dst_path = Sys.getenv("SITE_DIR")), Sys.getenv("PKGDOWN_OBJECT"))'
+  Rscript -e 'saveRDS(list(dst_path = Sys.getenv("SITE_DIR")), Sys.getenv("PKGDOWN_OBJECT_FILE"))'
 }
 
 # A page of the site at the path that the argument gives, with the content
@@ -157,7 +157,7 @@ EOF
     'Description: A package for the tests.' 'License: MIT' > pkg/DESCRIPTION
   printf '%s\n' 'url: https://example.org/helplinks' 'template:' '  bootstrap: 5' > pkg/_pkgdown.yml
   export SITE_DIR=pkg/docs
-  Rscript -e 'saveRDS(pkgdown::as_pkgdown("pkg"), Sys.getenv("PKGDOWN_OBJECT"))'
+  Rscript -e 'saveRDS(pkgdown::as_pkgdown("pkg"), Sys.getenv("PKGDOWN_OBJECT_FILE"))'
 
   write_page index.html <<'EOF'
 <p>The package helplinks.</p>

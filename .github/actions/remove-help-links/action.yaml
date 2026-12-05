@@ -15,7 +15,7 @@ description: >
   Run it after pkgdown built the site, in the same job.
 
 inputs:
-  pkgdown-object:
+  pkgdown-object-file:
     description: >
       A file that holds the object that built the site, the one that
       `pkgdown::as_pkgdown()` returned, as `saveRDS()` wrote it.
@@ -35,6 +35,6 @@ runs:
     - name: Remove the links
       shell: bash
       env:
-        PKGDOWN_OBJECT: ${{ inputs.pkgdown-object }}
+        PKGDOWN_OBJECT_FILE: ${{ inputs.pkgdown-object-file }}
         SCRIPT_DIR: ${{ github.action_path }}
       run: Rscript --no-save --no-restore "$SCRIPT_DIR/remove-help-links.R"

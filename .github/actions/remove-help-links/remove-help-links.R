@@ -33,10 +33,10 @@
 # the links.
 #
 # Env vars (set by action.yaml):
-#   PKGDOWN_OBJECT : a file that holds the object that built the site, as
-#                    saveRDS() wrote it
+#   PKGDOWN_OBJECT_FILE : a file that holds the object that built the site,
+#                         as saveRDS() wrote it
 
-pkg <- readRDS(Sys.getenv("PKGDOWN_OBJECT"))
+pkg <- readRDS(Sys.getenv("PKGDOWN_OBJECT_FILE"))
 site_dir <- pkg[["dst_path"]]
 
 if (!dir.exists(site_dir)) {

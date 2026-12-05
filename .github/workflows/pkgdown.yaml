@@ -282,16 +282,16 @@ jobs:
         run: |
           pkg <- pkgdown::as_pkgdown(".", override = list(destination = "docs"))
           pkgdown::build_site_github_pages(pkg, new_process = FALSE, install = FALSE)
-          object <- file.path(Sys.getenv("RUNNER_TEMP"), "pkgdown.rds")
-          saveRDS(pkg, object)
-          cat("object=", object, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
+          object_file <- file.path(Sys.getenv("RUNNER_TEMP"), "pkgdown.rds")
+          saveRDS(pkg, object_file)
+          cat("object-file=", object_file, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
         shell: Rscript {0}
 
       - name: Remove downlit's links to rdrr.io
         if: steps.docs.outputs.run == 'true'
         uses: $/.github/actions/remove-help-links
         with:
-          pkgdown-object: ${{ steps.site.outputs.object }}
+          pkgdown-object-file: ${{ steps.site.outputs.object-file }}
 
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
