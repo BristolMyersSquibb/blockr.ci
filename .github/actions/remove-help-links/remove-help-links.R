@@ -40,7 +40,7 @@ if (!dir.exists(site_dir)) {
   stop("The site directory ", site_dir, " does not exist.", call. = FALSE)
 }
 
-unlink_spans <- function(doc) {
+remove_rdrr_links <- function(doc) {
 
   links <- xml2::xml_find_all(
     doc,
@@ -55,7 +55,7 @@ unlink_spans <- function(doc) {
   length(links)
 }
 
-unlink_footnotes <- function(html) {
+remove_rdrr_links_in_footnotes <- function(html) {
 
   marks <- xml2::xml_find_all(html, "//*[@data-bs-content]")
   n <- 0L
@@ -68,7 +68,7 @@ unlink_footnotes <- function(html) {
     }
 
     doc <- xml2::read_html(note)
-    found <- unlink_spans(doc)
+    found <- remove_rdrr_links(doc)
 
     if (found > 0L) {
 
@@ -84,21 +84,24 @@ unlink_footnotes <- function(html) {
   n
 }
 
-pages <- list.files(site_dir, pattern = "[.]html$", recursive = TRUE)
-pages <- pages[!startsWith(pages, "reference/")]
-removed <- integer()
-
-for (page in pages) {
+remove_page_links <- function(page, site_dir) {
 
   path <- file.path(site_dir, page)
   html <- xml2::read_html(path, encoding = "UTF-8")
-  n <- unlink_spans(html) + unlink_footnotes(html)
+  n <- remove_rdrr_links(html) + remove_rdrr_links_in_footnotes(html)
 
   if (n > 0L) {
     xml2::write_html(html, path, format = FALSE)
-    removed[[page]] <- n
   }
+
+  n
 }
+
+pages <- list.files(site_dir, pattern = "[.]html$", recursive = TRUE)
+pages <- pages[!startsWith(pages, "reference/")]
+
+removed <- vapply(pages, remove_page_links, integer(1), site_dir = site_dir)
+removed <- removed[removed > 0L]
 
 writeLines(
   c(
