@@ -1,0 +1,33 @@
+name: Remove downlit's links to rdrr.io
+description: >
+  Remove each link that downlit put on a code span and that leads to
+  rdrr.io, on every page of a site that pkgdown built, except the pages
+  under reference/.
+  The span keeps its text.
+  Such a link leads to a help page of base R, or of a package without a
+  pkgdown site.
+  On a page about the package's client, the span names a function or a
+  method of the client instead.
+  The action keeps the links to the pkgdown sites of other packages, the
+  links in R code blocks and the links that an author writes.
+  Run it after pkgdown built the site, in the same job.
+
+inputs:
+  pkgdown-object:
+    description: >
+      A file that holds the object that built the site, the one that
+      `pkgdown::as_pkgdown()` returned, as `saveRDS()` wrote it.
+      The action removes the links from the site in the object's `dst_path`.
+      Then it has pkgdown write the Markdown copies of the pages for LLMs
+      again, if pkgdown wrote them.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Remove the links
+      shell: bash
+      env:
+        PKGDOWN_OBJECT: ${{ inputs.pkgdown-object }}
+        SCRIPT_DIR: ${{ github.action_path }}
+      run: Rscript --no-save --no-restore "$SCRIPT_DIR/remove-help-links.R"

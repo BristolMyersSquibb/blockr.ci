@@ -461,11 +461,11 @@ jobs:
   # the links of the built site.
   # TypeDoc's warnings fail the script docs, and a broken link fails the
   # script linkcheck.
-  # Then the action check-help-links reads the client guides and the
-  # TypeScript reference, the pages built from vignettes/articles/.
-  # It fails on each code span there that downlit linked to a help page
-  # of base R, since such a span names a function or a method of the
-  # client.
+  # Before the link check, the action remove-help-links removes each link
+  # that downlit put on a code span and that leads to rdrr.io.
+  # The package downlit links a span such as `open()` to the help page of
+  # the R function of that name, even on a page where the span names a
+  # function or a method of the client.
   # The job builds the site of a package without a script docs as before.
   # The pkgdown workflow runs the same steps before it deploys the site.
   #
@@ -573,15 +573,22 @@ jobs:
         if: steps.docs.outputs.run == 'true'
         run: npm run docs
 
-      # The step gives the check below the directory that pkgdown wrote the
-      # site into.
+      # The step saves the object that built the site for the action below.
       - name: Build site (devel)
         id: site
         run: |
           pkg <- pkgdown::as_pkgdown(".")
           pkgdown::build_site(pkg, devel = TRUE, new_process = FALSE, install = FALSE)
-          cat("dir=", pkg$dst_path, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
+          object <- file.path(Sys.getenv("RUNNER_TEMP"), "pkgdown.rds")
+          saveRDS(pkg, object)
+          cat("object=", object, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
         shell: Rscript {0}
+
+      - name: Remove downlit's links to rdrr.io
+        if: steps.docs.outputs.run == 'true'
+        uses: $/.github/actions/remove-help-links
+        with:
+          pkgdown-object: ${{ steps.site.outputs.object }}
 
       - name: Upload built site
         uses: actions/upload-artifact@v6
@@ -590,19 +597,11 @@ jobs:
           path: docs/
           if-no-files-found: error
 
-      # The checks come after the upload, so that the site of a failed
+      # The check comes after the upload, so that the site of a failed
       # check can be downloaded.
       - name: Check the links of the site
         if: steps.docs.outputs.run == 'true'
         run: npm run linkcheck
-
-      # The check runs after a failed link check too, so that one run
-      # reports what both checks find.
-      - name: Check the spans that downlit links to R's help
-        if: ${{ !cancelled() && steps.site.outcome == 'success' && steps.docs.outputs.run == 'true' }}
-        uses: $/.github/actions/check-help-links
-        with:
-          site-dir: ${{ steps.site.outputs.dir }}
 
       # The audit lets npm ci and the build run, as in the typescript job.
       - name: Fail on the audit of npm dependencies
