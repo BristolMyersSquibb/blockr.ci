@@ -41,30 +41,43 @@ EOF
   refute_output --partial 'rdrr.io'
 }
 
-@test "spans that name their package or hold no call: each link to rdrr.io goes" {
+@test "a function of a package without a site, and spans that hold no call: each link to rdrr.io goes" {
   write_page articles/client.html <<'EOF'
-<p><code><a href="https://rdrr.io/r/base/connections.html" class="external-link">base::open()</a></code></p>
 <p><code><a href="https://rdrr.io/pkg/foo/man/bar.html" class="external-link">bar()</a></code></p>
 <p><code><a href="https://rdrr.io/r/base/Control.html" class="external-link">next</a></code> and <code><a href="https://rdrr.io/r/base/Paren.html" class="external-link">{}</a></code></p>
 EOF
 
   run Rscript "$SCRIPT"
   assert_success
-  assert_output --partial "removed 4 links to rdrr.io from 1 page"
+  assert_output --partial "removed 3 links to rdrr.io from 1 page"
 
   run cat docs/articles/client.html
-  assert_output --partial '<code>base::open()</code>'
   assert_output --partial '<code>bar()</code>'
   assert_output --partial '<code>next</code>'
   assert_output --partial '<code>{}</code>'
   refute_output --partial 'rdrr.io'
 }
 
+@test "spans that name their package: their links to rdrr.io stay" {
+  write_page articles/client.html <<'EOF'
+<p>Then <code><a href="https://rdrr.io/r/base/connections.html" class="external-link">base::open()</a></code> opens a connection, and <code><a href="https://rdrr.io/r/base/connections.html" class="external-link">open()</a></code> opens the board.</p>
+<p>Data such as <code><a href="https://rdrr.io/r/datasets/iris.html" class="external-link">datasets::iris</a></code>, with <code><a href="https://rdrr.io/pkg/foo/man/bar.html" class="external-link">foo::bar()</a></code>.</p>
+EOF
+
+  run Rscript "$SCRIPT"
+  assert_success
+  assert_output --partial "removed 1 link to rdrr.io from 1 page"
+
+  run cat docs/articles/client.html
+  assert_output --partial '<p>Then <code><a href="https://rdrr.io/r/base/connections.html" class="external-link">base::open()</a></code> opens a connection, and <code>open()</code> opens the board.</p>'
+  assert_output --partial '<p>Data such as <code><a href="https://rdrr.io/r/datasets/iris.html" class="external-link">datasets::iris</a></code>, with <code><a href="https://rdrr.io/pkg/foo/man/bar.html" class="external-link">foo::bar()</a></code>.</p>'
+}
+
 @test "an author's link, links to pkgdown sites and a code block: the page stays as it was" {
   write_page articles/client.html <<'EOF'
 <p>R's <a href="https://rdrr.io/r/base/connections.html"><code>open()</code></a> opens a connection.</p>
 <p>The script calls <code><a href="../reference/install_js_types.html">install_js_types()</a></code>.</p>
-<p>A block fails with <code><a href="https://rlang.r-lib.org/reference/abort.html" class="external-link">rlang::abort()</a></code>.</p>
+<p>A block fails with <code><a href="https://rlang.r-lib.org/reference/abort.html" class="external-link">abort()</a></code>.</p>
 <pre class="downlit sourceCode r"><code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/connections.html" class="external-link">open</a></span><span class="op">(</span><span class="va">con</span><span class="op">)</span></span></code></pre>
 EOF
   cp docs/articles/client.html before.html

@@ -13,9 +13,12 @@
 # So the script removes each link that downlit put on a code span and that
 # leads to rdrr.io, and the span keeps its text.
 #
-# The script keeps the links to the package's own reference and to the
-# pkgdown sites of other packages, and the links in R code blocks.
-# It also keeps the links that an author writes.
+# The script keeps the link of a span that names its package, such as
+# `base::open()`.
+# JavaScript has no operator `::`, so such a span can only be R.
+# The script also keeps the links to the package's own reference and to the
+# pkgdown sites of other packages, the links in R code blocks and the links
+# that an author writes.
 # A Markdown link wraps the code element, as <a><code>, while downlit puts
 # its link inside the element, as <code><a>.
 # The script leaves out the pages under reference/, since pkgdown puts the
@@ -44,7 +47,7 @@ remove_rdrr_links <- function(doc) {
 
   links <- xml2::xml_find_all(
     doc,
-    "//code/a[starts-with(@href, 'https://rdrr.io/')]"
+    "//code/a[starts-with(@href, 'https://rdrr.io/')][not(contains(., '::'))]"
   )
   code <- xml2::xml_parent(links)
   text <- xml2::xml_text(links)

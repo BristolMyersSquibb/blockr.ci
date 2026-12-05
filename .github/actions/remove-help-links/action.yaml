@@ -8,8 +8,10 @@ description: >
   pkgdown site.
   On a page about the package's client, the span names a function or a
   method of the client instead.
-  The action keeps the links to the pkgdown sites of other packages, the
-  links in R code blocks and the links that an author writes.
+  The action keeps the link of a span that names its package, such as
+  `base::open()`, since such a span can only be R.
+  It also keeps the links to the pkgdown sites of other packages, the links
+  in R code blocks and the links that an author writes.
   Run it after pkgdown built the site, in the same job.
 
 inputs:

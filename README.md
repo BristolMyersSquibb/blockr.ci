@@ -1236,14 +1236,16 @@ A reader finds such a link only by following it.
 
 So right after the build, the jobs run the action `remove-help-links`.
 The action removes each link that downlit put on a code span and that leads to rdrr.io, and the span keeps its text.
-The action also removes the link of a span that names its package, such as `base::open()`.
-It keeps the links to the package's own reference and to the pkgdown sites of other packages, the links in R code blocks, and the links that an author writes.
+It keeps the link of a span that names its package, such as `base::open()`.
+JavaScript has no operator `::`, so such a span can only be R.
+It also keeps the links to the package's own reference and to the pkgdown sites of other packages, the links in R code blocks, and the links that an author writes.
 It leaves the pages under `reference/` alone.
 There, pkgdown writes the links of an Rd file inside the code element too, so the action could not tell an author's link from downlit's.
 If pkgdown wrote a Markdown copy of each page for LLMs, the action has pkgdown write the copies again, from the pages without the links.
 For that, the step that builds the site saves the object that `pkgdown::as_pkgdown()` returned, and hands it to the action.
 
 An author who wants a link on such a span writes it, as `` [`open()`](typescript/Store.html#storeopen) ``, and the action keeps it.
+To keep a span's link to R's help, an author names the package in the span, as in `utils::str()` instead of `str()`.
 
 ### Prebuilt image
 
