@@ -461,6 +461,11 @@ jobs:
   # the links of the built site.
   # TypeDoc's warnings fail the script docs, and a broken link fails the
   # script linkcheck.
+  # Before the link check, the action remove-help-links removes each link
+  # that downlit put on a code span and that leads to rdrr.io.
+  # The package downlit links a span such as `open()` to the help page of
+  # the R function of that name, even on a page where the span names a
+  # function or a method of the client.
   # The job builds the site of a package without a script docs as before.
   # The pkgdown workflow runs the same steps before it deploys the site.
   #
@@ -568,9 +573,22 @@ jobs:
         if: steps.docs.outputs.run == 'true'
         run: npm run docs
 
+      # The step saves the object that built the site for the action below.
       - name: Build site (devel)
-        run: pkgdown::build_site(devel = TRUE, new_process = FALSE, install = FALSE)
+        id: site
+        run: |
+          pkg <- pkgdown::as_pkgdown(".")
+          pkgdown::build_site(pkg, devel = TRUE, new_process = FALSE, install = FALSE)
+          object_file <- file.path(Sys.getenv("RUNNER_TEMP"), "pkgdown.rds")
+          saveRDS(pkg, object_file)
+          cat("object-file=", object_file, "\n", sep = "", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
         shell: Rscript {0}
+
+      - name: Remove downlit's links to rdrr.io
+        if: steps.docs.outputs.run == 'true'
+        uses: $/.github/actions/remove-help-links
+        with:
+          pkgdown-object-file: ${{ steps.site.outputs.object-file }}
 
       - name: Upload built site
         uses: actions/upload-artifact@v6

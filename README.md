@@ -1027,7 +1027,7 @@ jobs:
 
 - **Lint** with a canonical lintr config (`object_name_linter = NULL`) — PR gate
 - **Smoke test** — single-platform R CMD check — PR gate
-- **pkgdown-dev** — `pkgdown::build_site(devel = TRUE)`, artifact upload, no deploy — PR gate; for a package with a script `docs`, the site holds its TypeScript reference, and the job checks the site's links — see [TypeScript reference](#typescript-reference)
+- **pkgdown-dev** — `pkgdown::build_site(devel = TRUE)`, artifact upload, no deploy — PR gate; for a package with a script `docs`, the site holds its TypeScript reference, and the job removes downlit's links from code spans to rdrr.io and checks the site's links — see [TypeScript reference](#typescript-reference)
 - **Coverage** via `covr::package_coverage()` + codecov, optional threshold — PR gate; Codecov merges it with the TypeScript coverage of the `typescript` job
 - **Docs freshness** — regenerate `man/` + `NAMESPACE` with the roxygen2 version pinned in `DESCRIPTION` (`Config/roxygen2/version`, or legacy `RoxygenNote`) and fail on drift — PR gate
 - **TypeScript gates** — an audit of the lockfile, the package's `typecheck`, `lint`, `test` and `build` scripts, an upload of the tests' coverage to Codecov, and a check that the build leaves `inst/` as committed — PR gate, off unless `typescript-dir` is set — see [TypeScript gates](#typescript-gates)
@@ -1206,7 +1206,7 @@ There, `docs` runs TypeDoc with `typedoc-plugin-markdown`, and `linkcheck` runs 
 
 The `pkgdown-dev` job of `ci.yaml` and the `pkgdown` job of `pkgdown.yaml` look for the script `docs`.
 With one, they install Node 24 and the npm dependencies, and run `npm run docs` just before pkgdown builds the site.
-After the build, they run `npm run linkcheck`.
+After the build, they run the action `remove-help-links`, which [Links to R's help](#links-to-rs-help) describes, and then `npm run linkcheck`.
 TypeDoc's warnings fail `docs`, and a broken link fails `linkcheck`.
 Either failure fails the job, so `pkgdown.yaml` deploys no site with a broken link.
 The `pkgdown-dev` job checks the links after it uploads the site, so the site of a failed check can be downloaded.
@@ -1224,6 +1224,28 @@ The pre-scripts of `docs` and `linkcheck` still run.
 In `predocs`, a package installs the types that it builds against, as it does before its other scripts.
 A package that builds against blockr.core installs core's types there with `blockr.core::install_js_types()`.
 TypeDoc reads those types, as the compiler does.
+
+#### Links to R's help
+
+When pkgdown builds the site, the package downlit links some inline code spans to help pages.
+It links a span that holds an R call without arguments, such as `open()`, to the help page of the function of that name.
+It finds that function in the package, in an attached package or in base R.
+The help pages of base R are on rdrr.io, and so are those of a package without a pkgdown site.
+In a client guide or in the TypeScript reference, such a span names a function or a method of the package's client, so its link to rdrr.io is wrong.
+A reader finds such a link only by following it.
+
+So right after the build, the jobs run the action `remove-help-links`.
+The action removes each link that downlit put on a code span and that leads to rdrr.io, and the span keeps its text.
+It keeps the link of a span that names its package, such as `base::open()`.
+JavaScript has no operator `::`, so such a span can only be R.
+It also keeps the links to the package's own reference and to the pkgdown sites of other packages, the links in R code blocks, and the links that an author writes.
+It leaves the pages under `reference/` alone.
+There, pkgdown writes the links of an Rd file inside the code element too, so the action could not tell an author's link from downlit's.
+If pkgdown wrote a Markdown copy of each page for LLMs, the action has pkgdown write the copies again, from the pages without the links.
+For that, the step that builds the site saves the object that `pkgdown::as_pkgdown()` returned, and hands it to the action.
+
+An author who wants a link on such a span writes it, as `` [`open()`](typescript/Store.html#storeopen) ``, and the action keeps it.
+To keep a span's link to R's help, an author names the package in the span, as in `utils::str()` instead of `str()`.
 
 ### Prebuilt image
 
