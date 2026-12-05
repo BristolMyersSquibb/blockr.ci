@@ -25,6 +25,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Ensure xml2
+      shell: bash
+      run: |
+        Rscript -e 'if (!requireNamespace("xml2", quietly = TRUE)) install.packages("xml2", repos = Sys.getenv("RSPM", unset = "https://cloud.r-project.org"))'
+
     - name: Remove the links
       shell: bash
       env:
