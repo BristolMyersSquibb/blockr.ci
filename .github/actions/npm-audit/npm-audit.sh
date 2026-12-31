@@ -63,14 +63,18 @@ audit() {
 # Prints the first fixed version of a package for an advisory, when it
 # passes the min-release-age in seconds since the epoch, and that time.
 # The GitHub advisory database names a first patched version for each
-# range that the advisory affects, and the first fixed version is the one
-# published first.
+# range that the advisory affects, and the finding names the range that
+# holds the lockfile's version. That range picks the version, with the
+# spaces and commas of GitHub's ">= 8.0.0, < 8.23.0" dropped.
 # Prints nothing where no release fixes the advisory, and fails where it
 # cannot read the advisory or the publish times.
 first_fix() {
   local patched
-  patched=$(gh api "advisories/$1" | jq -c --arg package "$2" \
-    '[.vulnerabilities[] | select(.package.name == $package) | .first_patched_version // empty]') ||
+  patched=$(gh api "advisories/$1" | jq -c --arg package "$2" --arg range "$3" \
+    '[.vulnerabilities[] |
+      select(.package.name == $package and
+        (.vulnerable_version_range | gsub("[ ,]"; "")) == $range) |
+      .first_patched_version // empty]') ||
     return 1
   [ "$patched" != "[]" ] || return 0
   npm view "$2" time --json | jq -r --argjson patched "$patched" --argjson window "$window" '
@@ -126,7 +130,7 @@ while IFS= read -r finding; do
   elif [ -n "${BASE:-}" ] && ! grep -qxF "$id $package" <<< "$base"; then
     status=new
     echo "::error::$about The lockfile of the base branch holds no version that it affects, so this pull request brings it in. If the base branch took a fix early, take it again, with npm update $package --min-release-age-exclude=$package."
-  elif ! fix=$(first_fix "$id" "$package"); then
+  elif ! fix=$(first_fix "$id" "$package" "$range"); then
     status=unknown
     echo "::error::$about The check could not read which version fixes it, or when that version was published."
   elif [ -z "$fix" ]; then
