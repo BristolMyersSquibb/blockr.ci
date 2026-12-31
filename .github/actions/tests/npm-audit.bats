@@ -89,13 +89,14 @@ report() {
     --args "$@" > "$STUB/audit/$name.json"
 }
 
-# Writes an advisory of cross-spawn to the advisory database, with a first
-# patched version for each argument after its id.
+# Writes an advisory of cross-spawn to the advisory database, with a
+# "<range>|<first patched version>" for each argument after its id.
 advisory() {
   local id=$1
   shift
-  jq -n '{vulnerabilities: [$ARGS.positional[] |
-    {package: {ecosystem: "npm", name: "cross-spawn"}, first_patched_version: .}]}' \
+  jq -n '{vulnerabilities: [$ARGS.positional[] | split("|") |
+    {package: {ecosystem: "npm", name: "cross-spawn"},
+     vulnerable_version_range: .[0], first_patched_version: .[1]}]}' \
     --args "$@" > "$STUB/advisories/$id.json"
 }
 
@@ -140,10 +141,23 @@ ADVISORY="The advisory GHSA-aaaa-aaaa-aaaa, rated high, affects cross-spawn <7.1
   assert_equal "$(cat "$GITHUB_OUTPUT")" "failed=true"
 }
 
-@test "an advisory that the base branch holds warns until the fix published first passes the min-release-age" {
+@test "an advisory takes the fix from the range that holds the lockfile's version" {
   report head "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
   report base "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
-  advisory GHSA-aaaa-aaaa-aaaa 6.0.7 7.1.0
+  advisory GHSA-aaaa-aaaa-aaaa ">= 6.0.0, < 6.0.7|6.0.7" "< 7.1.0|7.1.0"
+  echo '{"6.0.7": "2026-11-20T00:00:00.000Z", "7.1.0": "2026-11-28T18:48:48.179Z"}' \
+    > "$STUB/times/cross-spawn.json"
+
+  run bash "$SCRIPT"
+  assert_success
+  assert_output "::warning::$ADVISORY Its first fixed version, 7.1.0, passes the min-release-age on 2026-12-05 18:49 UTC, and the check fails from then on. To take the fix now, run npm update cross-spawn --min-release-age-exclude=cross-spawn, and commit the lockfile."
+  [ ! -s "$GITHUB_OUTPUT" ]
+}
+
+@test "an advisory that the base branch holds warns until its fix passes the min-release-age" {
+  report head "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
+  report base "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
+  advisory GHSA-aaaa-aaaa-aaaa ">= 6.0.0, < 6.0.7|6.0.7" "< 7.1.0|7.1.0"
 
   run bash "$SCRIPT"
   assert_success
@@ -154,7 +168,7 @@ ADVISORY="The advisory GHSA-aaaa-aaaa-aaaa, rated high, affects cross-spawn <7.1
 @test "an advisory that the base branch holds fails once the fix passes the min-release-age" {
   report head "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
   report base "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
-  advisory GHSA-aaaa-aaaa-aaaa 7.1.0
+  advisory GHSA-aaaa-aaaa-aaaa "< 7.1.0|7.1.0"
   export NOW=2026-12-05T18:49:00Z
 
   run bash "$SCRIPT"
@@ -165,7 +179,7 @@ ADVISORY="The advisory GHSA-aaaa-aaaa-aaaa, rated high, affects cross-spawn <7.1
 
 @test "outside a pull request, the base branch counts as holding every advisory" {
   report head "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0"
-  advisory GHSA-aaaa-aaaa-aaaa 7.1.0
+  advisory GHSA-aaaa-aaaa-aaaa "< 7.1.0|7.1.0"
   export BASE=""
 
   run bash "$SCRIPT"
@@ -190,7 +204,7 @@ ADVISORY="The advisory GHSA-aaaa-aaaa-aaaa, rated high, affects cross-spawn <7.1
 @test "an advisory whose issue is closed as not planned is skipped" {
   report head "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0" "cross-spawn GHSA-bbbb-bbbb-bbbb high <7.1.0"
   report base "cross-spawn GHSA-aaaa-aaaa-aaaa high <7.1.0" "cross-spawn GHSA-bbbb-bbbb-bbbb high <7.1.0"
-  advisory GHSA-bbbb-bbbb-bbbb 7.1.0
+  advisory GHSA-bbbb-bbbb-bbbb "< 7.1.0|7.1.0"
   echo '[{"number": 7, "title": "Advisory GHSA-aaaa-aaaa-aaaa in `cross-spawn`", "state": "closed", "state_reason": "not_planned"},
     {"number": 8, "title": "Advisory GHSA-bbbb-bbbb-bbbb in `cross-spawn`", "state": "closed", "state_reason": "completed"}]' \
     > "$STUB/issues.json"
